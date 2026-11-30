@@ -19,7 +19,7 @@ dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 # one row per event. shp_in is relative to the site folder.
 events <- tribble(
   ~event,                ~date,        ~shp_in,                                                                                                            ~copy_from,
-  "Pre_season_Sampling", "2026-03-19", "4.Sampling/1.Baseline/ACTUAL/Wharminda_Bonanza_Baseline_SamplingA2026_actual7854.shp",                              NA,   # NEW: date taken from the 2026-03-19 export file name, to confirm
+  "Pre_season_Sampling", "2026-03-11", "4.Sampling/1.Baseline/ACTUAL/Wharminda_Bonanza_Baseline_SamplingA2026_actual7854.shp",                              NA,   # NEW: date from your notes sheet (11/03/2026)
   "Establishment",       "2026-06-09", "7.In_Season_data/26/Emergence/ACTUAL/RawData/Emergence_Points_BON_2026_7854.shp",                                   NA,
   "Biomass_flowering",   "2026-08-31", "4.Sampling/2.InSeason/26/Biomass/Potential/Plan2/BON_Biomass_2026_Plan2.shp",                                        NA    # NEW: plan only, there is no actual flowering shapefile
 )
@@ -30,7 +30,9 @@ get_pt_id <- function(x) {
   cand <- intersect(c("pt_id", "PT_ID", "Pt_id", "id", "Id", "ID", "Point", "point",
                       "fid", "FID", "pt_ID_Soil", "ID_new", "Sample"), names(x))     # NEW: Sample = soil core id
   if (length(cand) == 0) stop("No id column found. Columns are: ", paste(names(x), collapse = ", "))
-  as.integer(x[[cand[1]]])
+  v <- x[[cand[1]]]
+  if (is.character(v)) v <- readr::parse_number(v)     # NEW: soil ids like BON01 become 1
+  as.integer(v)
 }
 
 read_pts <- function(shp_in, event, date) {
@@ -81,7 +83,7 @@ all_pts <- bind_rows(pts) %>%
   mutate(x = st_coordinates(geometry)[, 1],
          y = st_coordinates(geometry)[, 2],
          comment = case_when(
-           event == "Pre_season_Sampling" ~ "ACTUAL baseline soil cores (Sample = soil core id, separate from plant pt_id). Date from export file name",
+           event == "Pre_season_Sampling" ~ "ACTUAL baseline soil cores (Sample = soil core id, separate from plant pt_id). Date from notes sheet",
            event == "Establishment"       ~ "Emergence_Points_BON_2026_7854.shp",
            event == "Biomass_flowering"   ~ "Plan2 flowering plan (no actual shapefile), ids within the Establishment points",
            TRUE ~ ""))
@@ -114,11 +116,11 @@ pts_plot <- pts_chk %>% mutate(event = factor(event, levels = ev_codes)) %>% arr
 p <- ggplot() +
   geom_sf(data = pts_plot, aes(shape = event, size = event, colour = event), stroke = 0.7) +
   scale_shape_manual(values  = c(Pre_season_Sampling = 1, Establishment = 16, Biomass_flowering = 17, Harvest = 0),
-                     labels = leg_labels, name = "Sampling event", drop = FALSE) +
+                     labels = leg_labels, name = "Sampling event") +
   scale_size_manual(values   = c(Pre_season_Sampling = 2.2, Establishment = 1.8, Biomass_flowering = 3, Harvest = 5),
-                    labels = leg_labels, name = "Sampling event", drop = FALSE) +
+                    labels = leg_labels, name = "Sampling event") +
   scale_colour_manual(values = c(Pre_season_Sampling = "#8B5A2B", Establishment = "black", Biomass_flowering = "blue", Harvest = "grey20"),
-                      labels = leg_labels, name = "Sampling event", drop = FALSE) +
+                      labels = leg_labels, name = "Sampling event") +
   scale_x_continuous(expand = expansion(mult = c(0.08, 0.45))) +
   scale_y_continuous(expand = expansion(mult = c(0.06, 0.03))) +
   coord_sf(clip = "off") +
@@ -127,4 +129,24 @@ p <- ggplot() +
                          height = unit(1.2, "cm"), width = unit(1.2, "cm"),
                          style = north_arrow_fancy_orienteering(text_size = 8)) +
   annotation_scale(location = "br", width_hint = 0.3,
-                   pad_x = unit(-4.5, "cm"), pad_y = unit(0.6, "cm"))
+                   pad_x = unit(-4.5, "cm"), pad_y = unit(0.6, "cm")) +
+  labs(title = paste0(str_replace_all(site_name, "_", " "), " 20", yy, ": sampling locations"),
+       subtitle = paste0(nrow(pts_chk), " sampling locations (pre-season soil core ids are separate from plant point ids)"),
+       caption = paste0("Biomass at flowering: planned (Plan2) locations. No harvest data yet. Map made ",
+                        format(Sys.Date(), "%d %b %Y"))) +
+  theme_void() +
+  theme(legend.position = "right",
+        legend.justification = "top",
+        legend.key.height = unit(1.1, "cm"),
+        legend.key.width = unit(0.9, "cm"),
+        legend.title = element_text(face = "bold", size = 9),
+        legend.text = element_text(size = 8, lineheight = 1.1),
+        plot.title.position = "plot",
+        plot.title = element_text(face = "bold"),
+        plot.caption = element_text(size = 8, colour = "grey30", hjust = 1),
+        plot.caption.position = "plot",
+        plot.margin = margin(8, 8, 8, 8))
+p
+
+ggsave(file.path(neat_dir, paste0(site_name, "_sampling_locations_", yy, ".png")), p,
+       width = 7, height = 8, dpi = 200, bg = "white")
