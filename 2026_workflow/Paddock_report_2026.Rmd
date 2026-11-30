@@ -77,7 +77,7 @@ zone_field <- dplyr::case_when(
 analysis.yr <- substr(report_year, 3, 4)  
 
 out_dir <- "H:/Output-1/Jackie notes processing etc/R_markdown_reports/2026_outputs"
-map_dir <- file.path(out_dir, "maps")        # NEW: where 03_Maps_for_report.R saves the PNGs
+map_dir <- file.path(out_dir, "maps", site_name)   # NEW: maps are now in maps/<site_name>/
 
 # NEW: yield chunks only run once the 2026 yield plots exist (set TRUE after harvest)
 has_yield <- FALSE
@@ -115,9 +115,10 @@ list_of_sites <- data.frame(
 ```{r 05_map of sites, echo=FALSE, warning=FALSE, fig.align='center', out.width='70%'}
  
 
- knitr::include_graphics(file.path(map_dir, paste0(site_name, "_location_map.png")))
 
+knitr::include_graphics(file.path(map_dir, paste0(site_name, "_location_map.png")))
 ```
+
 
 
 ```{r 06_imprort daily met season type, echo=FALSE}
@@ -171,30 +172,7 @@ gs_rainfall <- decile_data %>%
   summarise(avg_gs_rainfall = mean(gs_rain, na.rm = TRUE)) %>%
   pull(avg_gs_rainfall)
 
-# Create a summary table
-rainfall_summary <- data.frame(
-  `Rainfall Metric` = c("Met Station Number",
-                        "Station Name",
-                        "Average Annual Rainfall (mm)", 
-                        "Average Summer Rainfall (1 Nov - 1 Apr) (mm)", 
-                        "Average GS Rainfall (1 Apr - 15 Oct) (mm)"),
-  Value = c(unique(decile_data$Number),
-            unique(decile_data$Name),
-            round(annual_rainfall, 0),
-            round(summer_rainfall, 0),
-            round(gs_rainfall, 0)),
-  check.names = FALSE
-)
-
-rainfall_summary <- rainfall_summary %>% dplyr::filter(`Rainfall Metric` != "Station Name")
-# Display with
-knitr::kable(rainfall_summary,
-             caption = "Rainfall Summary Statistics",
-             booktabs = TRUE,
-                         col.names = c("", "")) %>%
-  kable_styling(latex_options = "hold_position", position = "left") %>%   # NEW: left-aligned
-  column_spec(1, width = "8cm") %>%                                       # NEW: similar width to Table 2
-  column_spec(2, width = "2cm")
+# NEW: long-term averages are now shown in the merged table (chunk 09)
 ```
 
 
@@ -248,79 +226,133 @@ years_included <- unique(Sowing_metadata$Years_included)[1]
 
 
 ```{r 09_rain and sow table V3 , echo=FALSE, message=FALSE, warning=FALSE}
-sowing_table_pivot <- sowing_table %>%
-  mutate(across(everything(), as.character)) %>%
-  pivot_longer(
-    cols = -Year,
-    names_to = "Variable",
-    values_to = "Value"
-  ) %>%
-  pivot_wider(
-    names_from = Year,
-    values_from = Value
+# NEW: one merged table of seasons plus long-term average
+
+# handles real dates, Excel date numbers (e.g. 45998) and text
+fmt_date <- function(x) {
+  x      <- as.character(x)
+  iso    <- as.Date(substr(x, 1, 10), format = "%Y-%m-%d")
+  serial <- as.Date(suppressWarnings(as.numeric(x)), origin = "1899-12-30")
+  d      <- dplyr::coalesce(iso, serial)
+  ifelse(is.na(d), replace_na(x, ""), format(d, "%d %b %Y"))
+}
+
+season_rows <- Sowing_metadata %>%
+  filter(!is.na(Crop)) %>%                      # drops the empty 2027 column
+  arrange(Year) %>%
+  transmute(
+    Year,
+    Crop           = as.character(Crop),
+    Variety        = as.character(Variety),
+    `Sowing date`  = fmt_date(`Sowing date`),
+    `Harvest date` = fmt_date(`Harvest date`),
+    `Harvest date` = ifelse(Year == report_year & `Harvest date` %in% c("", "NA"),
+                            "To come", `Harvest date`),
+    `Summer rainfall, 1 Nov to 1 Apr (mm)`         = as.character(round(as.numeric(summer_sum_rain))),
+    `Growing season rainfall, 1 Apr to 15 Oct (mm)` = as.character(round(as.numeric(gs_sum_rain))),
+    `Growing season decile`                        = gsub("[^0-9]", "", gs_decile)
   )
-              
-sowing_table_pivot <- sowing_table_pivot %>% filter(Variable !="Summer Decile" )
 
-caption_text <- paste0("Sowing and Rainfall Summary by Year. \\\\ ",
-                       "GS Period: ", gs_period, " \\\\ ",
-                       "Summer Period: ", summer_period)
+season_wide <- season_rows %>%
+  pivot_longer(cols = -Year, names_to = "Variable", values_to = "Value") %>%
+  pivot_wider(names_from = Year, values_from = Value) %>%
+  mutate(across(everything(), ~ replace_na(as.character(.x), "")),
+         `Long-term average` = case_when(
+           startsWith(Variable, "Summer rainfall")         ~ as.character(round(summer_rainfall)),
+           startsWith(Variable, "Growing season rainfall") ~ as.character(round(gs_rainfall)),
+           TRUE ~ ""))
 
-knitr::kable(sowing_table_pivot %>%
-               mutate(across(-Variable, ~ifelse(Variable == "GS Decile", 
-                                                stringr::str_to_title(gsub("_", " ", .)),
-                                                .))) %>%
-               mutate(across(-Variable, ~ifelse(grepl("^[0-9.]+$", .), 
-                                                as.character(round(as.numeric(.), 0)), 
-                                                .))) %>%
-               mutate(across(everything(), ~replace_na(as.character(.), ""))),
-             caption = caption_text,
-             booktabs = TRUE,
-             longtable = FALSE) %>%
-   kable_styling(latex_options = c("hold_position", "scale_down"), position = "left") %>%   # NEW: left-aligned
-  column_spec(1, width = "4cm") %>%
-  column_spec(2:ncol(sowing_table_pivot), width = "2cm")
+knitr::kable(season_wide,
+             col.names = c("", names(season_wide)[-1]),
+             caption = paste0("Sowing and rainfall summary. Met station ",
+                              unique(decile_data$Number)[1],
+                              "; average annual rainfall ", round(annual_rainfall), " mm."),
+             booktabs = TRUE) %>%
+  kable_styling(latex_options = "hold_position", position = "left") %>%
+  column_spec(1, width = "6.2cm") %>%
+  column_spec(2:ncol(season_wide), width = "2.2cm")
 
 ```
 
+
+\newpage
 
 ### Soil constraints at site
 
 ```{r 10_Soil constraints, include=FALSE}
 path_constraints_description <- paste0(dir, "/work/multi-site analysis soil characteristics/Sandy Soils II-site descriptors.xlsx")
-constraint_cols <- c("Repellence", "Soil Strength", "Acidity", "Fertility", "Carbonate", "Notes")
+constraint_cols <- c("Repellence", "Soil Strength", "Acidity", "Fertility",
+                     "Sand depth (cm)", "Rockiness / gravel", "Carbonate")
 
-# NEW: constraints now come from the "Constraints by zone" sheet (one row per site and zone)
-constraints_by_zone <- tryCatch(
-  readxl::read_excel(path_constraints_description, sheet = "Constraints by zone") %>%
-    filter(Site == site_number) %>%
-    mutate(zone = as.integer(Zone)),
-  error = function(e) NULL)
-if (is.null(constraints_by_zone)) constraints_by_zone <- tibble(zone = integer())
+# NEW: sheet name has underscores; no tryCatch, so a wrong name now stops the knit
+constraints_by_zone <- readxl::read_excel(path_constraints_description,
+                                          sheet = "Constraints_by_zone", col_types = "text") %>%
+  filter(Site == site_number) %>%
+  mutate(zone = as.integer(Zone)) %>%
+  select(zone, all_of(constraint_cols), `Long Description`)
 
-# zone names from zone_details (df_zones is not built until a later chunk)
 zone_names_tbl <- readxl::read_excel(paste0(metadata_path, metadata_file_name), sheet = "zone_details") %>%
   filter(Site == site_number) %>%
   transmute(zone = as.integer(`zone names`),
             Zone = trimws(sub("^[0-9]+\\s*=\\s*", "", `zone label names`)))
 
 constraints_table <- zone_names_tbl %>%
-  left_join(constraints_by_zone %>% select(zone, any_of(constraint_cols)), by = "zone")
+  left_join(constraints_by_zone, by = "zone") %>%
+  arrange(zone) %>%
+  mutate(across(all_of(constraint_cols), ~ ifelse(is.na(.x) | trimws(.x) == "", "TBC", .x)),
+         Zone = paste0(zone, " ", Zone))
 
-for (cc in constraint_cols) if (!cc %in% names(constraints_table)) constraints_table[[cc]] <- NA_character_
+# NEW: properties down the side, zones across the top (like Stirling's summary)
+constraints_wide <- constraints_table %>%
+  select(Zone, all_of(constraint_cols)) %>%
+  pivot_longer(-Zone, names_to = "Constraint") %>%
+  pivot_wider(names_from = Zone, values_from = value) %>%
+  mutate(Constraint = recode(Constraint, "Sand depth (cm)" = "Sand depth", "Carbonate" = "Carbonates"))
 
-constraints_table <- constraints_table %>%
-  mutate(across(all_of(constraint_cols[1:5]),
-                ~ ifelse(is.na(.x) | trimws(as.character(.x)) == "", "TBC", as.character(.x))),
-         Notes = replace_na(as.character(Notes), "")) %>%
-  transmute(Zone = paste0(zone, " ", Zone), Repellence, `Soil Strength`, Acidity, Fertility, Carbonate, Notes)
+zone_descriptions <- constraints_table %>%
+  transmute(Zone, Description = trimws(`Long Description`)) %>%
+  filter(!is.na(Description))
 ```
 
 ```{r 11_Soil constraints table, echo=FALSE}
-knitr::kable(constraints_table %>% select(where(~ any(.x != ""))),      # drops Notes if empty
-             caption = "Soil constraints by zone (to be confirmed).",
-             booktabs = TRUE) %>%
-  kable_styling(latex_options = c("hold_position", "scale_down"), position = "left")
+# NEW: pastel colour by rating
+rating_cols <- c("Severe" = "#F6BDB1", "Deficient" = "#F6BDB1",
+                 "High" = "#FBD9BC",
+                 "Moderate" = "#FFF0B8", "Marginal" = "#FFF0B8",
+                 "Low" = "#D6ECD2")
+rated_rows <- c("Repellence", "Soil Strength", "Acidity", "Fertility")
+
+fill_for <- function(values) {
+  fill <- unname(rating_cols[values])
+  ifelse(is.na(fill) | !constraints_wide$Constraint %in% rated_rows, "#FFFFFF", fill)
+}
+
+# NEW: share the page width (about 16.5 cm) between the columns
+n_zones    <- ncol(constraints_wide) - 1
+first_cm   <- 3.6
+zone_width <- paste0(round((16.5 - 0.42 * (n_zones + 1) - first_cm) / n_zones, 2), "cm")
+
+tbl <- knitr::kable(constraints_wide,
+                    col.names = c("Constraint",
+                                  paste("Zone", names(constraints_wide)[-1])),
+                    align = c("l", rep("c", n_zones)),
+                    caption = "Soil constraints by zone.",
+                    booktabs = TRUE) %>%
+  kable_styling(latex_options = "hold_position", position = "center") %>%
+  row_spec(0, bold = TRUE, background = "#D6E4F0") %>%
+  column_spec(1, width = first_cm |> paste0("cm"), bold = TRUE)
+
+for (j in seq_len(n_zones) + 1) {
+  tbl <- column_spec(tbl, j, width = zone_width, background = fill_for(constraints_wide[[j]]))
+}
+print(tbl)
+
+# NEW: zone descriptions as text
+if (nrow(zone_descriptions) > 0) {
+  cat("\n\n**Zone description**\n\n")
+  cat(paste0("**Zone ", zone_descriptions$Zone, ".** ", zone_descriptions$Description,
+             collapse = "\n\n"), "\n\n")
+}
 ```
 
 ### Management zones:
