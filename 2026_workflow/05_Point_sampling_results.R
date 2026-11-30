@@ -33,16 +33,18 @@ site_lookup <- data.frame(
 
 
 # ---- Choose the site: change this ONE number (1 to 8) ------------------------
-site_id <- 6                                                                 
+site_id <- 8                                                                 
 
 site        <- site_lookup[site_lookup$id == site_id, ]                      
 stopifnot(nrow(site) == 1)                                                  
 site_number <- site$site_number                                              
 site_name   <- site$site_name                                                
 zone_field  <- site$zone_field                                               
-epsg        <- site$epsg                                                     
+epsg        <- site$epsg
+if (site_id == 7) epsg <- 7854     # NEW: Bonanza files are 7854 (the lookup row says 7853)                                                     
 
-years       <- c("25", "26")
+years       <- c("26")   # NEW: site 7 has 2026 only
+#years       <- c("25", "26")
 join_zones  <- TRUE          # zones are not used by the t-tests/plots, set FALSE to skip
 
 # ---- Paths ------------------------------------------------------------------
@@ -116,7 +118,10 @@ pts_sf %>% st_drop_geometry() %>% count(year, event, treat) %>% print(n = Inf)
 # ---- Treatment names, order and colours -------------------------------------
 strip_names <- read_excel(metadata_file, sheet = "treatment names") %>%
   filter(Site == site_number) %>%
-  dplyr::select(treat, `Treatment Name`, `Order in Paddock`, Hex)
+  dplyr::select(treat, `Treatment Name`, `Order in Paddock`, Hex) %>%
+  group_by(treat) %>%                                                    # NEW: repeated strips share one treatment code
+  slice_min(`Order in Paddock`, n = 1, with_ties = FALSE) %>%            # NEW: keep one row per treatment (first strip)
+  ungroup()
 
 pts_df <- pts_sf %>%
   st_drop_geometry() %>%
