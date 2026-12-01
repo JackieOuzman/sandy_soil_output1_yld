@@ -804,9 +804,45 @@ Stored soil water is the total water held in the soil at sampling, not the water
 
 **Sampling events**
 
-Sampling locations were selected to adjust an NDVI grid captured close to the sampling date, enabling the grid to be converted into a spatial map of crop establishment.
 
-This analysis is ongoing and supplementary results will be provided as they become available.
+
+```{r 27d_biomass map text, echo=FALSE, message=FALSE, warning=FALSE, results='asis'}
+# summary and map made by 06_Biomass_map.R
+bm_csv <- file.path(map_dir, paste0(site_name, "_biomass_map_summary.csv"))
+bm_png <- file.path(map_dir, paste0(site_name, "_biomass_flowering_predicted_map.png"))
+
+has_biomass_map <- file.exists(bm_csv) && file.exists(bm_png)
+if (has_biomass_map) {
+  bm <- read.csv(bm_csv)
+  has_biomass_map <- format(as.Date(bm$ndvi_date), "%Y") == as.character(report_year)
+}
+
+cat("\n\n")
+
+if (!has_biomass_map) {
+  cat("A biomass at flowering map is not available yet.\n\n")
+} else {
+  if (!"relationship" %in% names(bm)) stop("Rerun 06_Biomass_map.R: summary has no relationship column")
+
+  ndvi_day   <- as.Date(bm$ndvi_date)
+  sample_day <- ndvi_day - bm$days_apart
+  r2_text    <- sprintf("%.2f", bm$r2)
+
+  relationship_text <- if (bm$relationship == "No relationship") {
+    paste0("there was no relationship between NDVI and biomass (R^2^ = ", r2_text,
+           "), so the map does not give a reliable picture of biomass")
+  } else {
+    paste0("there was a ", tolower(bm$relationship), " between NDVI and biomass (R^2^ = ",
+           r2_text, ")")
+  }
+
+  cat("Biomass at flowering was estimated across the trial from satellite NDVI (image dated ",
+      format(ndvi_day, "%d %B %Y"), "), using ", bm$n, " biomass samples collected on ",
+      format(sample_day, "%d %B %Y"), ". The map is **indicative only and highly uncertain**: ",
+      relationship_text, ". It should not be used to compare treatments. ",
+      "The map is in the Appendix.\n\n", sep = "")
+}
+```
 
 
 
@@ -885,6 +921,8 @@ Crop growth through the season was tracked using NDVI, a satellite measure of gr
 Values are pooled treatment-by-zone means. They are descriptive and have not been tested statistically.
 
 *NDVI results shown are current to the latest satellite image (`r ndvi_latest_image`) and will be updated after harvest. Other dates and seasons can be viewed in the NDVI strip trial viewer app (https://shiny.csiro.au/SS201_Strip_Trial_Viewer/).*
+
+
 
 
 
@@ -1113,4 +1151,13 @@ if (file.exists(f)) knitr::include_graphics(f) else cat("NDVI growth curve not a
 ```{r 27c_ndvi AUC, echo=FALSE, warning=FALSE, fig.align='center', out.width='80%'}
 f <- file.path(ndvi_dir, paste0(site_name, "_AUC_zone.png"))
 if (file.exists(f)) knitr::include_graphics(f) else cat("NDVI AUC plot not available yet.")
+```
+
+
+```{r A5_biomass map, echo=FALSE, message=FALSE, warning=FALSE, results='asis'}
+if (has_biomass_map) {
+  cat("\n\n\\newpage\n\n#### Biomass at flowering map\n\n")
+  cat("\\begin{center}\\includegraphics[width=\\linewidth,height=0.85\\textheight,keepaspectratio]{",
+      bm_png, "}\\end{center}\n\n", sep = "")
+}
 ```
