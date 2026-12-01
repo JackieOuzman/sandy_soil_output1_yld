@@ -277,7 +277,71 @@ knitr::kable(season_wide,
 
 \newpage
 
+### Management zones
+The project team used soil grids, long-term NDVI, elevation data and historical yield maps to define management zones in each paddock. Soil grid layers may include (but are not limited to) EM, gamma radiometrics, Veris pH and bare earth. The zones were then checked and refined using soil sampling results. Values for each soil grid are in the Appendix.
+
+```{r 13_map of managmnet zone, echo=FALSE, warning=FALSE, fig.align='center', out.width='75%'}
+knitr::include_graphics(file.path(map_dir, paste0(site_name, "_zones_map.png")))
+```
+
+
+
+```{r 14_extra info managmnet zone, include=FALSE}
+# zone names from the zone_details sheet (one row per zone)
+df_zones <- readxl::read_excel(
+  paste0(metadata_path, metadata_file_name),
+  sheet = "zone_details") %>%
+  filter(Site == site_number) %>%
+  transmute(
+    zone_number     = as.integer(`zone names`),
+    zone_short_name = trimws(sub("^[0-9]+\\s*=\\s*", "", `zone label names`)),
+    hex_code        = `Hex Code`
+  ) %>%
+  arrange(zone_number)
+
+# NEW: Dune, Transition, Swale where a site uses those names; otherwise zone number order
+zone_order <- match(df_zones$zone_short_name, c("Dune", "Transition", "Swale"))
+if (!anyNA(zone_order)) df_zones <- df_zones[order(zone_order), ]
+```
+
+```{r 17_stats managmnet zone, message=FALSE, warning=FALSE, include=FALSE}
+file_path_zone <- readxl::read_excel(
+  paste0(metadata_path, metadata_file_name),
+  sheet = "file location etc") %>%
+  filter(Site == site_number, variable == "location of zone shp") %>%
+  pull("file path")
+zones <- st_read(paste0(headDir, file_path_zone))
+
+zones_table <- zones %>%
+  st_drop_geometry() %>%
+  mutate(
+    Zone    = as.character(.data[[zone_field]]),
+    Area_ha = round(POLY_AREA, 0),
+    Percent = round(POLY_AREA / sum(POLY_AREA) * 100, 0)
+  ) %>%
+  select(Zone, Area_ha, Percent) %>%
+  bind_rows(data.frame(Zone = "Total", Area_ha = sum(.$Area_ha), Percent = 100))
+```
+
+```{r 18_stats managmnet zone table, echo=FALSE, message=FALSE, warning=FALSE}
+# NEW: zone names and areas merged into one table
+zone_summary <- df_zones %>%
+  transmute(Zone = as.character(zone_number), Name = zone_short_name) %>%
+  left_join(zones_table, by = "Zone") %>%
+  bind_rows(zones_table %>% filter(Zone == "Total") %>% mutate(Name = ""))
+
+knitr::kable(zone_summary,
+             col.names = c("Zone", "Name", "Area (ha)", "Percentage (%)"),
+             caption = "Management zones for the whole paddock.",
+             booktabs = TRUE) %>%
+  kable_styling(latex_options = "hold_position", position = "center")
+```
+
+\newpage
+
 ### Soil constraints at site
+
+Soil constraints in each zone were identified from soil samples taken at the start of the project.
 
 ```{r 10_Soil constraints, include=FALSE}
 path_constraints_description <- paste0(dir, "/work/multi-site analysis soil characteristics/Sandy Soils II-site descriptors.xlsx")
@@ -298,7 +362,7 @@ zone_names_tbl <- readxl::read_excel(paste0(metadata_path, metadata_file_name), 
 
 constraints_table <- zone_names_tbl %>%
   left_join(constraints_by_zone, by = "zone") %>%
-  arrange(zone) %>%
+  arrange(match(zone, df_zones$zone_number)) %>%      # NEW
   mutate(across(all_of(constraint_cols), ~ ifelse(is.na(.x) | trimws(.x) == "", "TBC", .x)),
          Zone = paste0(zone, " ", Zone))
 
@@ -314,7 +378,7 @@ zone_descriptions <- constraints_table %>%
   filter(!is.na(Description))
 ```
 
-```{r 11_Soil constraints table, echo=FALSE}
+```{r 11_Soil constraints table, echo=FALSE, message=FALSE, warning=FALSE, results='asis'}
 # NEW: pastel colour by rating
 rating_cols <- c("Severe" = "#F6BDB1", "Deficient" = "#F6BDB1",
                  "High" = "#FBD9BC",
@@ -355,78 +419,7 @@ if (nrow(zone_descriptions) > 0) {
 }
 ```
 
-### Management zones:
 
-
-
-
-
-```{r 12_input for managmnet zone, echo=FALSE, warning=FALSE, fig.align='center', out.width='50%'}
- 
-
-# knitr::include_graphics(paste0(site_name, "_images/covs_1_16.png"))
-# knitr::include_graphics(paste0(site_name, "_images/covs_17_32.png"))
-
-
-# knitr::include_graphics(paste0(site_name, "_images/Gums_0-10_pH_Veris_uncalibrated_v2.png"))
-# knitr::include_graphics(paste0(site_name, "_images/Gums_elevation.png"))
-# knitr::include_graphics(paste0(site_name, "_images/Gums_em.png"))
-# knitr::include_graphics(paste0(site_name, "_images/Gums_gamma.png"))
-# knitr::include_graphics(paste0(site_name, "_images/Gums_satellite.png"))
-# knitr::include_graphics(paste0(site_name, "_images/Gums_sentinel_ndvi.png"))
-
-
-# knitr::include_graphics(c(
-#   paste0(headDir, "/3.Covariates/7.Plots/No Images.png"),
-#   paste0(headDir, "/3.Covariates/7.Plots/No Images.png")
-# ))
-```
-
-
-
-
-```{r 13_map of managmnet zone, echo=FALSE, warning=FALSE, fig.align='center', out.width='60%'}
- 
-
-knitr::include_graphics(file.path(map_dir, paste0(site_name, "_zones_map.png")))
-
-# knitr::include_graphics(c(
-#   paste0(headDir, "/3.Covariates/6.Clusters_Zones/FINAL/Zone Jackie.png")
-# ))
-```
-
-
-
-Soil grids, long‑term NDVI, elevation data, and historical yield maps were used to establish the initial management zones within each paddock.
-
-Soil grid layers may include (but are not limited to) EM, gamma radiometrics, Veris pH, and bare‑earth.
-
-
-These management zones were subsequently refined and validated following the review of soil‑sampling results.
-
-The tables below summarise the grid‑derived values for each zone across the entire paddock.
-
-
-```{r 14_extra info managmnet zone, echo=FALSE, message=FALSE, warning=FALSE}
-
-# NEW: zone names now come from the zone_details sheet (one row per zone)
-df_zones <- readxl::read_excel(
-  paste0(metadata_path, metadata_file_name),
-  sheet = "zone_details") %>%
-  filter(Site == site_number) %>%
-  transmute(
-    zone_number     = as.integer(`zone names`),
-    zone_short_name = trimws(sub("^[0-9]+\\s*=\\s*", "", `zone label names`)),
-    hex_code        = `Hex Code`
-  ) %>%
-  arrange(zone_number)
-
-knitr::kable(df_zones %>% select(zone_number, zone_short_name),
-             col.names = c('Zone number', 'Zone name'),
-             caption = "Zone names.",
-             booktabs = TRUE)
-
-```
 
 ```{r 15_soil grid info on managmnet zone, message=FALSE, warning=FALSE, include=FALSE}
 zone_soil_grid_summary_path_1 <- readxl::read_excel(
@@ -528,61 +521,9 @@ df_no_cm_long <- df_no_cm %>%
 
 ```
 
-```{r 16_soil grid info on managmnet zone tables, echo=FALSE, message=FALSE, warning=FALSE}
-knitr::kable(df_0_10cm_long,
-             col.names = c('Soil grid', paste("Zone", names(df_0_10cm_long)[-1])),
-             caption = "Mean value per zone for soil grids (range). Depth 0-10cm ",
-             booktabs = TRUE)
+\newpage
 
-knitr::kable(df_40_60cm_long,
-             col.names = c('Soil grid', paste("Zone", names(df_40_60cm_long)[-1])),
-             caption = "Mean value per zone for soil grids (range). Depth 40-60cm ",
-             booktabs = TRUE)
-
-knitr::kable(df_no_cm_long,
-             col.names = c('Soil grid', paste("Zone", names(df_no_cm_long)[-1])),
-             caption = "Mean value per zone for soil grids (range).",
-             booktabs = TRUE)
-
-```
-
-```{r 17_stats managmnet zone, message=FALSE, warning=FALSE, include=FALSE}
-file_path_zone <- readxl::read_excel(
-  paste0(metadata_path,metadata_file_name),
-  sheet = "file location etc") %>% 
-  filter(Site == site_number)  %>%  
-  filter(variable == "location of zone shp" ) %>% 
-  pull("file path")
-zones <- st_read(paste0(headDir,file_path_zone))
-
-zones_table <- zones %>%
-  st_drop_geometry() %>%  # Remove geometry column
-  mutate(
-    Zone = as.character(.data[[zone_field]]),   # NEW: uses the lookup in the site chunk
-    Area_ha = round(POLY_AREA, 0),
-    
-    Percent = round(POLY_AREA / sum(POLY_AREA) * 100, 0)
-  ) %>%
-  select(Zone, Area_ha, Percent) %>%
-  bind_rows(
-    data.frame(
-      Zone = "Total",
-      Area_ha = sum(.$Area_ha),
-      Percent = 100.0  # Changed from Percen to Percent and set to 100
-    )
-  )
-
-```
-
-```{r 18_stats managmnet zone table, echo=FALSE, message=FALSE, warning=FALSE}
-# Display as DT table
-knitr::kable(zones_table,
-             col.names = c('Zone', 'Area (ha)', 'Percentage (%)'),
-             caption = "Area and percentage of each zone for entire paddock.",
-             booktabs = TRUE)
-```
-
-#### Treatment strips details.
+#### Treatment strips
 
 ```{r 18a_treatment details, echo=FALSE, message=FALSE, warning=FALSE}
 # NEW: strip details come from the "treatment names" sheet
@@ -615,6 +556,10 @@ knitr::kable(treat_details, booktabs = TRUE, caption = "Treatment details.") %>%
 `r if (!"Machine used" %in% names(treat_details)) "*Machine used and working depth are still to be confirmed.*"`
 
 
+
+```{r 23_map of strip, echo=FALSE, warning=FALSE, fig.align='center', out.width='90%'}
+knitr::include_graphics(file.path(map_dir, paste0(site_name, "_strips_map.png")))
+```
 
 
 ```{r 19_stats strips, message=FALSE, warning=FALSE, include=FALSE}
@@ -741,15 +686,13 @@ knitr::kable(summary_table_pct %>% mutate(across(everything(), ~replace_na(as.ch
 ```
 
 
-```{r 23_map of strip , echo=FALSE, warning=FALSE,fig.align='center', out.width='100%'}
- 
-
-knitr::include_graphics(file.path(map_dir, paste0(site_name, "_strips_map.png")))
 
 
-```
+\newpage
 
-### Soil water and nitrogen before sowing
+### Point sampling
+A small number of point samples were collected across the strip trial before and during the season. These included soil samples before sowing (for water and nitrogen), emergence counts, biomass cuts at flowering, harvest cuts (to measure grain yield, harvest index and thousand grain weight) and penetrometer measurements.
+
 
 ```{r 23a_presowing soil data, include=FALSE}
 presow_file <- file.path(out_dir, paste0("Presowing_summary_", report_year, ".csv"))
@@ -765,6 +708,63 @@ soil_sample_date <- if (has_presowing) format(as.Date(min(soil_zone$sampling_dat
 
 zone_lookup <- df_zones %>% select(zone = zone_number, zone_short_name)
 ```
+
+
+```{r 24_point sampling, message=FALSE, warning=FALSE, include=FALSE}
+Point_sampling <- readxl::read_excel(
+  paste0(metadata_path, metadata_file_name),
+  sheet = "Plant sampling notes") %>%
+  filter(Site == site_number, Year == report_year) %>%     # events without a date yet are kept
+  rename(Date_collected = date, analysis_type = sampling_event) %>%
+  filter(!grepl("pre.?season", analysis_type, ignore.case = TRUE))   # NEW: already shown as the pre-sowing soil row
+
+point_table <- Point_sampling %>%
+  select(analysis_type, Date_collected, cut_size)
+```
+
+*Maps of the soil core and plant sampling locations are in the Appendix.*
+
+Point sampling results (establishment, biomass at flowering and harvest, where sampled) were compared between each treatment and the control using t-tests. The plots are in the Appendix.
+
+
+```{r 25_point sampling table, echo=FALSE, message=FALSE, warning=FALSE}
+caption <- paste0("Sampling events - Site: ",
+                  stringr::str_to_title(gsub("_", " ", site_name)))
+
+plant_rows <- point_table %>%
+  mutate(
+    analysis_type  = stringr::str_to_title(gsub("_", " ", analysis_type)),
+    date_chr       = as.character(Date_collected),                                    # NEW
+    date_serial    = suppressWarnings(as.numeric(date_chr)),                          # NEW
+    date_iso       = as.Date(substr(date_chr, 1, 10), format = "%Y-%m-%d"),           # NEW
+    date_value     = dplyr::coalesce(date_iso, as.Date(date_serial, origin = "1899-12-30")),   # NEW
+    Date_collected = case_when(is.na(date_chr)    ~ "Date to be confirmed",           # NEW
+                               !is.na(date_value) ~ format(date_value, "%d %b %Y"),   # NEW
+                               TRUE               ~ date_chr),                        # NEW: text kept as written
+    cut_size       = replace_na(as.character(cut_size), "")
+  ) %>%
+  select(-date_chr, -date_serial, -date_iso, -date_value)                             # NEW
+
+# NEW: pre-sowing soil sampling row, from the soil summary file
+soil_row <- data.frame(
+  analysis_type  = "Pre-sowing soil (water and mineral N)",
+  Date_collected = ifelse(has_presowing, format(as.Date(min(soil_zone$sampling_date)), "%d %b %Y"),
+                          "Date to be confirmed"),
+  cut_size       = "0-100 cm")
+
+sampling_table <- bind_rows(soil_row, plant_rows)
+
+knitr::kable(sampling_table,
+             caption = caption,
+             col.names = c("Sampling event", "Date collected", "Sample size"),
+             booktabs = TRUE) %>%
+  kable_styling(latex_options = "hold_position", position = "left")
+```
+
+**Soil water and nitrogen before sowing**
+
+
+
 
 Soil cores were taken at sampling points across the paddock on `r soil_sample_date`, before sowing. Values are the average of the sampling points within each management zone.
 
@@ -802,74 +802,17 @@ Stored soil water is the total water held in the soil at sampling, not the water
 
 
 
-#### Details Point sampling 
+**Sampling events**
 
+Sampling locations were selected to adjust an NDVI grid captured close to the sampling date, enabling the grid to be converted into a spatial map of crop establishment.
 
-A small number of point samples were collected across the strip trial throughout the growing season, including point measurements such as emergence counts, biomass cuts, and penetrometer measurement.  
-
-Sampling locations were selected to adjust an NDVI grid captured close to the sampling date, enabling the grid to be converted into a spatial map of crop establishment.  
-
-This analysis is ongoing and supplementary results will be provided as they become available.  
-
-```{r 24_point sampling, message=FALSE, warning=FALSE, include=FALSE}
-Point_sampling <- readxl::read_excel(
-  paste0(metadata_path, metadata_file_name),
-  sheet = "Plant sampling notes") %>%
-  filter(Site == site_number, Year == report_year) %>%     # CHANGED: events without a date yet are kept
-  rename(Date_collected = date, analysis_type = sampling_event)
-
-point_table <- Point_sampling %>%
-  select(analysis_type, Date_collected, cut_size)
-```
-
-```{r 25_point sampling table, echo=FALSE, message=FALSE, warning=FALSE}
-caption <- paste0("Sampling events - Site: ",
-                  stringr::str_to_title(gsub("_", " ", site_name)))
-
-plant_rows <- point_table %>%
-  mutate(
-    analysis_type  = stringr::str_to_title(gsub("_", " ", analysis_type)),
-    date_chr       = as.character(Date_collected),                                    # NEW
-    date_serial    = suppressWarnings(as.numeric(date_chr)),                          # NEW
-    date_iso       = as.Date(substr(date_chr, 1, 10), format = "%Y-%m-%d"),           # NEW
-    date_value     = dplyr::coalesce(date_iso, as.Date(date_serial, origin = "1899-12-30")),   # NEW
-    Date_collected = case_when(is.na(date_chr)    ~ "Date to be confirmed",           # NEW
-                               !is.na(date_value) ~ format(date_value, "%d %b %Y"),   # NEW
-                               TRUE               ~ date_chr),                        # NEW: text kept as written
-    cut_size       = replace_na(as.character(cut_size), "")
-  ) %>%
-  select(-date_chr, -date_serial, -date_iso, -date_value)                             # NEW
-
-# NEW: pre-sowing soil sampling row, from the soil summary file
-soil_row <- data.frame(
-  analysis_type  = "Pre-sowing soil (water and mineral N)",
-  Date_collected = ifelse(has_presowing, format(as.Date(min(soil_zone$sampling_date)), "%d %b %Y"),
-                          "Date to be confirmed"),
-  cut_size       = "0-100 cm")
-
-sampling_table <- bind_rows(soil_row, plant_rows)
-
-knitr::kable(sampling_table,
-             caption = caption,
-             col.names = c("Sampling event", "Date collected", "Sample size"),
-             booktabs = TRUE) %>%
-  kable_styling(latex_options = "hold_position", position = "left")
-```
+This analysis is ongoing and supplementary results will be provided as they become available.
 
 
 
-```{r 26_map of sampling location, echo=FALSE, warning=FALSE, fig.align='center', out.width='60%'}
- 
-
-knitr::include_graphics(file.path(map_dir, paste0(site_name, "_sampling_map.png")))
 
 
-#"H:/Output-1/3.Wynarka_Mervs_West/7.In_Season_data/25/sampling location jackie.png"
-```
 
-#### Results Point sampling  \
-
-Location of sampling point, taken from shapefile on CSIRO directory.
 
 
  
@@ -924,7 +867,7 @@ knitr::include_graphics(
 ```
 
 
-
+\newpage
 
 ### Crop growth from satellite NDVI
 
@@ -943,20 +886,12 @@ Values are pooled treatment-by-zone means. They are descriptive and have not bee
 
 *NDVI results shown are current to the latest satellite image (`r ndvi_latest_image`) and will be updated after harvest. Other dates and seasons can be viewed in the NDVI strip trial viewer app (https://shiny.csiro.au/SS201_Strip_Trial_Viewer/).*
 
-```{r 27b_ndvi growth curve, echo=FALSE, warning=FALSE, fig.align='center', out.width='80%'}
-f <- file.path(ndvi_dir, paste0(site_name, "_growth_curve_zone.png"))
-if (file.exists(f)) knitr::include_graphics(f) else cat("NDVI growth curve not available yet.")
-```
-
-```{r 27c_ndvi AUC, echo=FALSE, warning=FALSE, fig.align='center', out.width='80%'}
-f <- file.path(ndvi_dir, paste0(site_name, "_AUC_zone.png"))
-if (file.exists(f)) knitr::include_graphics(f) else cat("NDVI AUC plot not available yet.")
-```
 
 
 
+\newpage
 
-#### Results Yield data (off header).  \
+### Yield data (off header)
 
 
 
@@ -1053,7 +988,9 @@ knitr::include_graphics(
 
 ```
 
-## Analysis by strips and zones
+\newpage
+
+### Analysis by strips and zones
 
 Treatment effects were evaluated by comparing each treatment to the control using independent samples t-tests. 
 
@@ -1087,3 +1024,93 @@ knitr::include_graphics(
 
 ```
 
+
+\newpage
+
+### Appendix
+
+#### Soil grid values by zone
+
+```{r A1_soil grid tables, echo=FALSE, message=FALSE, warning=FALSE}
+# drop rows with no values in any zone
+df_no_cm_show <- df_no_cm_long %>%
+  filter(if_any(-variable, ~ !is.na(.x) & .x != "—"))
+
+grid_table <- function(d, caption) {
+  knitr::kable(d,
+               col.names = c("Soil grid", paste("Zone", names(d)[-1])),
+               caption = caption,
+               booktabs = TRUE) %>%
+    kable_styling(latex_options = "hold_position", position = "center")
+}
+
+grid_table(df_0_10cm_long,  "Mean value per zone for soil grids (range). Depth 0-10 cm.")
+grid_table(df_40_60cm_long, "Mean value per zone for soil grids (range). Depth 40-60 cm.")
+grid_table(df_no_cm_show,   "Mean value per zone for soil grids (range).")
+```
+
+\newpage
+
+#### Sampling locations
+
+**Soil core locations before sowing**
+
+```{r A2_soil core map, echo=FALSE, warning=FALSE, fig.align='center', out.width='80%'}
+knitr::include_graphics(file.path(map_dir, paste0(site_name, "_sampling_map.png")))
+```
+
+**Plant sampling locations**
+
+```{r A3_plant map, echo=FALSE, warning=FALSE, fig.align='center', out.width='80%'}
+knitr::include_graphics(file.path(map_dir, paste0(site_name, "_plants_map.png")))
+```
+
+\newpage
+
+#### Point sampling results
+
+Bars show treatment means and error bars show the first and third quartiles. Treatments marked "a" are not significantly different from the control, and those marked "b" are (Bonferroni-adjusted p ≤ 0.10).
+
+```{r A4_point sampling plots, echo=FALSE, message=FALSE, warning=FALSE, results='asis'}
+# plots made by 05_Point_sampling_results.R: <site>_pt_sampling_<year>_<variable>_T_test_plot.png
+prefix <- paste0(site_name, "_pt_sampling_", report_year, "_")
+plots  <- list.files(out_dir, pattern = paste0("^", prefix, ".*_T_test_plot\\.png$"))
+vars   <- sub("_T_test_plot\\.png$", "", sub(prefix, "", plots, fixed = TRUE))
+
+# season order; any other variable goes at the end
+var_order <- c("Establishment", "Establishment_CV", "Biomass_flowering",
+               "Biomass_maturity", "Grain_yield", "Harvest_index")
+i     <- order(match(vars, var_order))
+plots <- plots[i]
+vars  <- vars[i]
+
+if (length(plots) == 0) {
+  cat("Point sampling results are not available yet.")
+} else {
+  for (k in seq_along(plots)) {
+    cat("\n\n**", gsub("_", " ", vars[k]), "**\n\n", sep = "")
+    cat("\\begin{center}\\includegraphics[width=0.7\\linewidth]{",
+        file.path(out_dir, plots[k]), "}\\end{center}\n\n", sep = "")
+  }
+}
+```
+
+\newpage
+
+#### Crop growth from satellite NDVI
+
+**NDVI growth curves by zone**
+
+```{r 27b_ndvi growth curve, echo=FALSE, warning=FALSE, fig.align='center', out.width='80%'}
+f <- file.path(ndvi_dir, paste0(site_name, "_growth_curve_zone.png"))
+if (file.exists(f)) knitr::include_graphics(f) else cat("NDVI growth curve not available yet.")
+```
+
+\newpage
+
+**Area under the NDVI curve by zone**
+
+```{r 27c_ndvi AUC, echo=FALSE, warning=FALSE, fig.align='center', out.width='80%'}
+f <- file.path(ndvi_dir, paste0(site_name, "_AUC_zone.png"))
+if (file.exists(f)) knitr::include_graphics(f) else cat("NDVI AUC plot not available yet.")
+```
