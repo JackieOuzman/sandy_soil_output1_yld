@@ -1161,3 +1161,20 @@ if (has_biomass_map) {
       bm_png, "}\\end{center}\n\n", sep = "")
 }
 ```
+
+
+
+```{r A6_elevation map, echo=FALSE, message=FALSE, warning=FALSE, results='asis'}
+# 3D map made by 07_DEM_map.R
+dem_png <- file.path(map_dir, paste0(site_name, "_elevation_3D_map.png"))
+
+if (file.exists(dem_png)) {
+  cat("\n\n\\newpage\n\n#### Paddock topography\n\n")
+  cat("Management zones and trial strips are shown draped over the paddock elevation. ",
+      "Heights are exaggerated 8 times to make the dunes and swales easier to see. ",
+      "The map is indicative only, as the accuracy of the elevation data has not been verified.\n\n",
+      sep = "")
+  cat("\\begin{center}\\includegraphics[width=\\linewidth,height=0.8\\textheight,keepaspectratio]{",
+      dem_png, "}\\end{center}\n\n", sep = "")
+}
+```
